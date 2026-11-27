@@ -15,12 +15,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(__dirname, '..')
 const DIST = join(ROOT, 'docs', '.vitepress', 'dist')
 
-function normalizeSiteUrl(raw) {
-  let u = (raw || '').trim().replace(/\/+$/, '')
-  if (!/^https?:\/\//i.test(u)) u = `https://${u}`
-  return u
-}
-const SITE_URL = normalizeSiteUrl(process.env.SITE_URL)
+import { SITE_URL } from './site-url.mjs'
 
 // 1) 从 public 目录探测密钥文件
 const pub = join(ROOT, 'docs', 'public')

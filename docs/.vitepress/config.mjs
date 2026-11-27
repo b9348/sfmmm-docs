@@ -1,26 +1,18 @@
 import { defineConfig } from 'vitepress'
+import { SITE_URL, IS_PLACEHOLDER } from '../../scripts/site-url.mjs'
 
 /**
  * SFMMM 官方介绍站点 — 三语(locales)配置
  *
  * - root = 简体中文(SEO 主体,兜底语言),/en/ = English,/ja/ = 日本語
- * - 正式域名经环境变量 SITE_URL 注入(Cloudflare Pages 构建时设置);
- *   canonical / og:url / sitemap 均基于它生成。
+ * - 域名由 scripts/site-url.mjs 统一解析(SITE_URL 或 CF_PAGES_URL 自动注入);
+ *   canonical / og:url / 三语 hreflang 均基于它生成。
  */
-/**
- * 归一化站点地址:允许 SITE_URL 省略协议(如 "sfm.srewlv.com"),
- * 统一补全为 https:// 形式,避免 sitemap/canonical 生成协议缺失的无效网址。
- */
-function normalizeSiteUrl(raw) {
-  let u = (raw || '').trim().replace(/\/+$/, '')
-  if (!u) u = 'sfmmm.example.com'
-  if (!/^https?:\/\//i.test(u)) u = `https://${u}`
-  return u
-}
-const SITE_URL = normalizeSiteUrl(process.env.SITE_URL)
-// 生产构建时 SITE_URL 缺失会产出占位域 canonical/sitemap,直接报错优于静默出错链
-if (process.env.NODE_ENV === 'production' && !process.env.SITE_URL?.trim()) {
-  throw new Error('[config] 缺少环境变量 SITE_URL,请设置生产域名后重新构建')
+
+// 生产构建时无有效域名(既未显式设置 SITE_URL,也不在 CF Pages 构建环境中)
+// 会产出占位域 canonical/sitemap,直接报错优于静默出错链
+if (process.env.NODE_ENV === 'production' && IS_PLACEHOLDER) {
+  throw new Error('[config] 缺少站点域名：请设置 SITE_URL，或在 Cloudflare Pages 构建环境（CF_PAGES_URL）中构建')
 }
 
 const DESC_ZH =
@@ -235,7 +227,7 @@ function themeJa() {
 // ---------------- URL / head 工具 ----------------
 const SUB_LANGS = ['en', 'ja']
 
-// 页面 md 文件路径 → 站点 URL(cleanUrls=false,产出 .html)
+// 页面 md 文件路径 → 站点 URL(CF Pages 自动省略 .html，统一用无扩展名形式；子目录 index 归一为目录根)
 function pageToUrl(page) {
   let p = page.replace(/\\/g, '/').replace(/\.md$/, '')
   let prefix = ''
@@ -246,8 +238,13 @@ function pageToUrl(page) {
       break
     }
   }
-  if (p === 'index' || p === '') return prefix ? `${prefix}/` : '/'
-  return `${prefix}/${p}.html`
+  const isIndex = p === '' || p === 'index' || p.endsWith('/index')
+  if (isIndex) {
+    const seg = p === 'index' ? '' : p.slice(0, -'/index'.length)
+    const path = seg ? `/${seg}` : ''
+    return `${prefix}${path}/`
+  }
+  return `${prefix}/${p}`
 }
 
 // 将页面 md 文件切到目标语言:'zh' 表示 root(去前缀),en/ja 加前缀

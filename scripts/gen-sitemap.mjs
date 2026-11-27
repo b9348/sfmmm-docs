@@ -1,31 +1,25 @@
 /**
  * 构建后生成 sitemap.xml 与 robots.txt(写入 docs/.vitepress/dist/)
  *
- * - 域名从环境变量 SITE_URL 读取(与 docs/.vitepress/config.mjs 一致),缺省占位。
+ * - 域名由 scripts/site-url.mjs 统一解析(SITE_URL 或 CF_PAGES_URL 自动注入)。
  * - 遍历 docs/ 下全部 .md(root=zh、/en、/ja),按语言分组生成:
  *   sitemap 每个 <url> 带三语 <xhtml:link rel="alternate"> 互链 + x-default。
  */
 import { readdirSync, writeFileSync, existsSync } from 'node:fs'
 import { join, dirname, relative, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { SITE_URL, IS_PLACEHOLDER } from './site-url.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(__dirname, '..')
 const SRC = join(ROOT, 'docs')
 const OUT = join(ROOT, 'docs', '.vitepress', 'dist')
-/** 归一化站点地址:允许 SITE_URL 省略协议,统一补全为 https:// */
-function normalizeSiteUrl(raw) {
-  let u = (raw || '').trim().replace(/\/+$/, '')
-  if (!u) u = 'sfmmm.example.com'
-  if (!/^https?:\/\//i.test(u)) u = `https://${u}`
-  return u
-}
+
 // 本脚本仅在 build 链中执行,域名缺失时直接报错而非静默产出占位域
-if (!process.env.SITE_URL?.trim()) {
-  console.error('[gen-sitemap] 缺少环境变量 SITE_URL,请设置生产域名后重新构建')
+if (IS_PLACEHOLDER) {
+  console.error('[gen-sitemap] 缺少站点域名：请设置 SITE_URL，或在 Cloudflare Pages 构建环境（CF_PAGES_URL）中构建')
   process.exit(1)
 }
-const SITE_URL = normalizeSiteUrl(process.env.SITE_URL)
 
 const LANG_META = [
   { code: 'zh-CN', dir: '' },
@@ -51,11 +45,16 @@ function coreOf(rel) {
   return rel.replace(/^(en|ja)\//, '')
 }
 
-/** 核心路径(如 index / guide/localmods/mods)+ 语言 dir → URL */
+/** 核心路径 + 语言 dir → URL；CF Pages 省略 .html，子目录 index 归一为目录根(guide/index → /guide/) */
 function urlOf(dir, core) {
-  const p = core.replace(/\.md$/, '')
-  if (p === 'index') return dir ? `/${dir}/` : '/'
-  return dir ? `/${dir}/${p}.html` : `/${p}.html`
+  const raw = core.replace(/\.md$/, '')
+  const isIndex = raw === 'index' || raw.endsWith('/index')
+  const p = isIndex ? raw.replace(/\/index$/, '').replace(/^index$/, '') : raw
+  if (isIndex) {
+    const path = p ? `/${p}` : ''
+    return dir ? `/${dir}${path}/` : `${path}/`
+  }
+  return dir ? `/${dir}/${p}` : `/${p}`
 }
 
 function existsIn(dir, rel) {
